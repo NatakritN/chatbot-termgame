@@ -62,6 +62,16 @@ prisma/schema.prisma, prisma/seed.ts
   { "ok": false, "error": { "code": "ORDER_NOT_FOUND", "message": "..." } }
   ```
 - เพิ่ม/แก้ endpoint แล้วต้องตรวจว่า `/docs` แสดงถูกต้อง
+
+### เพิ่ม endpoint ใหม่ (checklist)
+1. Zod schema ใน `lib/api/schemas.ts` (import `z` จากไฟล์นี้เท่านั้น — extend `.openapi()` + locale ไทยไว้แล้ว)
+2. logic ใน `lib/services/*` — โยน `ApiError(status, code, message)` เมื่อผิดพลาด, เพิ่ม code ใหม่ใน `ErrorCode`
+3. route ใน `app/api/v1/...` ครอบด้วย `route(...)`, คืน `ok(data)`, อ่าน body ด้วย `parseBody(req, Schema)`; Next 15 → `params` เป็น Promise ต้อง `await`
+4. `registry.registerPath(...)` ใน `lib/openapi/document.ts`
+5. ทดสอบด้วย curl บน `npm run dev` + เปิด `/docs`
+
+- API key ทดสอบ (ก่อนมีหน้า Admin): `npm run apikey:create -- "ชื่อ key"`
+- รหัสออเดอร์ `TG-XXXXXX` ใช้ตัวอักษรที่ไม่สับสน; `normalizeOrderCode()` รับ `tg7k3f9q` ได้ — ใช้ทุกที่ที่รับ code จากผู้ใช้/บอท
 - **เงินเก็บเป็นจำนวนเต็มหน่วยสตางค์** (`priceSatang Int`) ห้ามใช้ float
 - ออเดอร์อ้างอิงภายนอกด้วย `code` อ่านง่าย (เช่น `TG-7K3F9Q`) ไม่เปิดเผย internal id
 - ราคาคำนวณฝั่ง server จาก packageId เสมอ ไม่เชื่อราคาจาก client
