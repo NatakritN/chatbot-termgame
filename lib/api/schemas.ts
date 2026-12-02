@@ -8,7 +8,7 @@ export { z };
 
 /**
  * Schema กลางของ API v1 — ใช้ทั้ง validate request และ generate OpenAPI (/docs)
- * เพิ่ม endpoint ใหม่: เขียน schema ที่นี่ → register path ใน lib/openapi/paths.ts
+ * เพิ่ม endpoint ใหม่: เขียน schema ที่นี่ → register path ใน lib/openapi/document.ts (admin: lib/api/admin-schemas.ts)
  */
 
 // ───────────── Common ─────────────

@@ -22,6 +22,11 @@ export async function SiteHeader() {
           <Link href="/docs" className={buttonVariants({ variant: "ghost", size: "sm" })}>
             API Docs
           </Link>
+          {user?.role === "ADMIN" && (
+            <Link href="/admin" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+              Admin
+            </Link>
+          )}
         </nav>
         {user ? (
           <div className="flex items-center gap-2 text-sm">

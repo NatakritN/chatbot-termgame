@@ -14,6 +14,22 @@ import {
   z,
 } from "@/lib/api/schemas";
 import { API_KEY_HEADER } from "@/lib/api/api-key";
+import {
+  AdminGameDto,
+  AdminOrderDetailDto,
+  AdminOrderPage,
+  AdminOrderQuery,
+  ApiKeyDto,
+  CreateApiKeyBody,
+  CreatedApiKeyDto,
+  DashboardStatsDto,
+  GameInput,
+  GameUpdate,
+  IdParams,
+  PackageInput,
+  PackageUpdate,
+  UpdateOrderStatusBody,
+} from "@/lib/api/admin-schemas";
 
 /**
  * ทะเบียน endpoint ทั้งหมดของ /api/v1 — แสดงที่ /docs
@@ -134,6 +150,154 @@ registry.registerPath({
   },
 });
 
+// ───────────── Admin (admin session เท่านั้น — API key ใช้ไม่ได้) ─────────────
+
+const adminOnly = [{ [sessionAuth.name]: [] }];
+const adminErrors = {
+  401: err("ยังไม่ล็อกอิน (UNAUTHORIZED)"),
+  403: err("ไม่ใช่ผู้ดูแลระบบ (FORBIDDEN)"),
+};
+const admin = (p: Omit<Parameters<typeof registry.registerPath>[0], "tags" | "security">) =>
+  registry.registerPath({
+    ...p,
+    tags: ["Admin"],
+    security: adminOnly,
+    responses: { ...p.responses, ...adminErrors },
+  });
+
+admin({
+  method: "get",
+  path: "/api/v1/admin/stats",
+  summary: "สรุปยอดขาย / จำนวนออเดอร์ตามสถานะ / ออเดอร์ล่าสุด",
+  responses: { 200: { description: "สถิติ", ...json(success(DashboardStatsDto)) } },
+});
+
+admin({
+  method: "get",
+  path: "/api/v1/admin/games",
+  summary: "เกมทั้งหมด (รวมที่ปิดขาย) พร้อมแพ็กเกจ",
+  responses: { 200: { description: "รายชื่อเกม", ...json(success(z.array(AdminGameDto))) } },
+});
+
+admin({
+  method: "post",
+  path: "/api/v1/admin/games",
+  summary: "เพิ่มเกม",
+  request: { body: { required: true, ...json(GameInput) } },
+  responses: {
+    201: { description: "สร้างแล้ว", ...json(success(AdminGameDto)) },
+    400: err("VALIDATION_ERROR"),
+    409: err("slug ซ้ำ (SLUG_TAKEN)"),
+  },
+});
+
+admin({
+  method: "get",
+  path: "/api/v1/admin/games/{id}",
+  summary: "รายละเอียดเกม",
+  request: { params: IdParams },
+  responses: {
+    200: { description: "เกม", ...json(success(AdminGameDto)) },
+    404: err("GAME_NOT_FOUND"),
+  },
+});
+
+admin({
+  method: "patch",
+  path: "/api/v1/admin/games/{id}",
+  summary: "แก้ไขเกม / เปิด-ปิดการขาย",
+  request: { params: IdParams, body: { required: true, ...json(GameUpdate) } },
+  responses: {
+    200: { description: "แก้ไขแล้ว", ...json(success(AdminGameDto)) },
+    404: err("GAME_NOT_FOUND"),
+    409: err("SLUG_TAKEN"),
+  },
+});
+
+admin({
+  method: "post",
+  path: "/api/v1/admin/games/{id}/packages",
+  summary: "เพิ่มแพ็กเกจให้เกม",
+  request: { params: IdParams, body: { required: true, ...json(PackageInput) } },
+  responses: {
+    201: { description: "เกมพร้อมแพ็กเกจล่าสุด", ...json(success(AdminGameDto)) },
+    404: err("GAME_NOT_FOUND"),
+  },
+});
+
+admin({
+  method: "patch",
+  path: "/api/v1/admin/packages/{id}",
+  summary: "แก้ไขแพ็กเกจ / ราคา / เปิด-ปิดการขาย",
+  description: "ไม่มีการลบแพ็กเกจ — ใช้ isActive=false. ออเดอร์เก่าไม่กระทบเพราะเก็บ snapshot ราคาไว้",
+  request: { params: IdParams, body: { required: true, ...json(PackageUpdate) } },
+  responses: {
+    200: { description: "เกมพร้อมแพ็กเกจล่าสุด", ...json(success(AdminGameDto)) },
+    404: err("PACKAGE_NOT_FOUND"),
+  },
+});
+
+admin({
+  method: "get",
+  path: "/api/v1/admin/orders",
+  summary: "ค้นหาออเดอร์",
+  request: { query: AdminOrderQuery },
+  responses: { 200: { description: "ผลการค้นหา", ...json(success(AdminOrderPage)) } },
+});
+
+admin({
+  method: "get",
+  path: "/api/v1/admin/orders/{code}",
+  summary: "รายละเอียดออเดอร์ + ประวัติสถานะ",
+  request: { params: OrderCodeParams },
+  responses: {
+    200: { description: "ออเดอร์", ...json(success(AdminOrderDetailDto)) },
+    404: err("ORDER_NOT_FOUND"),
+  },
+});
+
+admin({
+  method: "patch",
+  path: "/api/v1/admin/orders/{code}/status",
+  summary: "เปลี่ยนสถานะออเดอร์",
+  description:
+    "เปลี่ยนได้: PENDING → CANCELLED/FAILED, PAID → COMPLETED/FAILED, FAILED → COMPLETED/CANCELLED. " +
+    "COMPLETED และ CANCELLED เป็นสถานะสุดท้าย",
+  request: { params: OrderCodeParams, body: { required: true, ...json(UpdateOrderStatusBody) } },
+  responses: {
+    200: { description: "ออเดอร์หลังเปลี่ยนสถานะ", ...json(success(AdminOrderDetailDto)) },
+    404: err("ORDER_NOT_FOUND"),
+    409: err("INVALID_STATUS_TRANSITION"),
+  },
+});
+
+admin({
+  method: "get",
+  path: "/api/v1/admin/api-keys",
+  summary: "รายการ API key",
+  responses: { 200: { description: "API keys", ...json(success(z.array(ApiKeyDto))) } },
+});
+
+admin({
+  method: "post",
+  path: "/api/v1/admin/api-keys",
+  summary: "สร้าง API key",
+  description: "ฟิลด์ key แสดงครั้งเดียวใน response นี้ — ระบบเก็บแค่ hash",
+  request: { body: { required: true, ...json(CreateApiKeyBody) } },
+  responses: { 201: { description: "สร้างแล้ว", ...json(success(CreatedApiKeyDto)) } },
+});
+
+admin({
+  method: "delete",
+  path: "/api/v1/admin/api-keys/{id}",
+  summary: "ยกเลิก API key",
+  request: { params: IdParams },
+  responses: {
+    200: { description: "ยกเลิกแล้ว", ...json(success(ApiKeyDto)) },
+    404: err("API_KEY_NOT_FOUND"),
+  },
+});
+
 let cached: ReturnType<OpenApiGeneratorV31["generateDocument"]> | undefined;
 
 export function getOpenApiDocument() {
@@ -150,6 +314,7 @@ export function getOpenApiDocument() {
       { name: "Games", description: "เกมและแพ็กเกจ" },
       { name: "Orders", description: "สร้าง/ติดตาม/ชำระออเดอร์" },
       { name: "Me", description: "ข้อมูลของผู้ใช้ที่ล็อกอิน" },
+      { name: "Admin", description: "สำหรับผู้ดูแลระบบ (ต้องล็อกอินเป็น admin)" },
     ],
   });
   return cached;

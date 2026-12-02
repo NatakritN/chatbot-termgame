@@ -18,6 +18,9 @@ export type ErrorCode =
   | "ORDER_NOT_PAYABLE"
   | "INVALID_JSON"
   | "EMAIL_TAKEN"
+  | "SLUG_TAKEN"
+  | "INVALID_STATUS_TRANSITION"
+  | "API_KEY_NOT_FOUND"
   | "INTERNAL_ERROR";
 
 export class ApiError extends Error {

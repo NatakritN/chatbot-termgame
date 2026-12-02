@@ -28,6 +28,7 @@ npm run db:deploy           # apply migration บน production (Vercel build)
 - `tsx -e` inline script ค้างบนเครื่องนี้ — ถ้าต้องเช็ก DB เร็วๆ ใช้ `npx dotenv -e .env.local -- node -e '...require("@prisma/client")...'`
 - หยุด dev server ที่รันเบื้องหลังแล้ว node ลูกอาจค้างพอร์ตไว้ → หา PID ด้วย `Get-NetTCPConnection -LocalPort <port>` แล้ว `Stop-Process`
 - ทดสอบ API ที่ต้อง login ด้วย curl: GET `/api/auth/csrf` (เก็บ cookie) → POST `/api/auth/callback/credentials` ด้วย `csrfToken,email,password` → ใช้ cookie jar ต่อ
+- curl ภาษาไทยใน `-d '...'` บน Git Bash/Windows จะกลายเป็น `???` (codepage) → เขียน body ลงไฟล์ UTF-8 แล้วใช้ `--data-binary @file.json`
 - ผู้ใช้ทดสอบ (สร้างตอนพัฒนา ไม่อยู่ใน seed): `player@termgame.local` / `player1234`
 - Admin จาก seed: `admin@termgame.local` / `admin1234` (override ด้วย `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`)
 สภาพแวดล้อมพัฒนาเป็น Windows
@@ -92,6 +93,11 @@ prisma/schema.prisma, prisma/seed.ts
   - ผู้ใช้ทั่วไปเห็น/จ่ายได้เฉพาะออเดอร์ตัวเอง — ไม่มีสิทธิ์ตอบ **404** (ไม่เปิดเผยว่ามีอยู่); admin / apikey / system เห็นทุกออเดอร์
   - role อยู่ใน JWT — เปลี่ยน role ต้อง login ใหม่ (ขั้น Admin ควรเช็ก role จาก DB ซ้ำสำหรับ action สำคัญ)
 - หน้าเว็บเรียก service ตรงๆ (server component / server action ใน `app/(shop)/actions.ts`, `app/(auth)/actions.ts`) ไม่ fetch API ของตัวเอง
+- **Admin**: `requireAdminActor()` (API) / `getAdminActor()` (layout) เช็ก role จาก DB ทุกครั้ง; API key ใช้กับ `/api/v1/admin/*` ไม่ได้; ผู้ใช้ทั่วไปเข้า `/admin` ได้ 404
+  - server action ทุกตัวใน `app/admin/actions.ts` ต้องผ่าน `run()` (เช็ก admin + แปลง error) — layout guard ไม่คุ้มครอง server action
+  - service admin อยู่ใน `lib/services/admin/*`, schema ใน `lib/api/admin-schemas.ts`
+  - ไม่มีการลบเกม/แพ็กเกจ → ใช้ `isActive=false`; การเปลี่ยนสถานะออเดอร์ต้องผ่าน `ADMIN_TRANSITIONS` และบันทึก `OrderEvent`
+  - ฟอร์ม admin ใช้ `ActionForm` + `SubmitButton` (`components/admin/action-form.tsx`); action ที่ย้อนกลับไม่ได้ใส่ `confirmLabel` (กดสองครั้ง)
 - shadcn style `base-nova` ใช้ Base UI → `Button` ไม่มี `asChild`; ลิงก์ที่หน้าตาเป็นปุ่มใช้ `<Link className={buttonVariants(...)}>`
 - Zod 4: ใช้ `z.flattenError(err)` ไม่ใช่ `err.flatten()`
 - API key เก็บแบบ hash (SHA-256) แสดง key เต็มครั้งเดียวตอนสร้างในหน้า Admin
