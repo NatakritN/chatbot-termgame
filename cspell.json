@@ -2,5 +2,5 @@
   "version": "0.2",
   "language": "en",
   "ignoreRegExpList": ["[\u0E00-\u0E7F]+"],
-  "words": ["shadcn", "nextauth", "unpooled", "asteasolutions", "neondb", "termgame", "satang"]
+  "words": ["shadcn", "nextauth", "unpooled", "asteasolutions", "neondb", "termgame", "satang", "Botnoi", "cuid", "bcryptjs", "tsx"]
 }

@@ -18,10 +18,15 @@
 npm run dev                 # dev server http://localhost:3000
 npm run build               # production build (ต้องผ่านก่อนถือว่าเสร็จ)
 npm run lint
-npx prisma migrate dev      # สร้าง/apply migration
-npx prisma db seed          # seed เกม/แพ็กเกจตัวอย่าง + admin
-npx prisma studio
+npm run db:migrate -- --name <ชื่อ>   # สร้าง/apply migration (Neon dev)
+npm run db:seed             # seed เกม/แพ็กเกจตัวอย่าง + admin (รันซ้ำได้)
+npm run db:studio
+npm run db:deploy           # apply migration บน production (Vercel build)
 ```
+- Prisma CLI ไม่อ่าน `.env.local` เอง → ใช้ script `db:*` ที่ห่อด้วย `dotenv -e .env.local` เสมอ อย่าเรียก `npx prisma migrate` ตรงๆ
+- ใช้ Prisma 6 (`prisma-client-js`) — ยังไม่อัปเกรดเป็น 7
+- `tsx -e` inline script ค้างบนเครื่องนี้ — ถ้าต้องเช็ก DB เร็วๆ ใช้ `npx dotenv -e .env.local -- node -e '...require("@prisma/client")...'`
+- Admin จาก seed: `admin@termgame.local` / `admin1234` (override ด้วย `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`)
 สภาพแวดล้อมพัฒนาเป็น Windows
 
 ## โครงสร้าง (เป้าหมาย)

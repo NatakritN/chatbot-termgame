@@ -1,0 +1,201 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // Neon pooled — runtime
+  directUrl = env("DIRECT_URL") // Neon direct — migrations
+}
+
+// ───────────────────────── Enums ─────────────────────────
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum Channel {
+  WEB // หน้าเว็บปกติ
+  WEB_BOT // chatbot บนเว็บ
+  LINE // LINE webhook
+  API // ระบบภายนอกผ่าน API key (เช่น Botnoi)
+}
+
+// ───────────────────────── Auth (Auth.js) ─────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique // LINE Login อาจไม่ให้ email
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String? // null = สมัครผ่าน LINE อย่างเดียว
+  role          Role      @default(USER)
+  lineUserId    String?   @unique // LINE userId (U...) สำหรับ Messaging API
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  orders        Order[]
+  lineLinkCodes LineLinkCode[]
+  apiKeys       ApiKey[]
+}
+
+// OAuth accounts (LINE Login) — รูปแบบตาม @auth/prisma-adapter
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+// ───────────────────────── Catalog ─────────────────────────
+
+model Game {
+  id           String   @id @default(cuid())
+  slug         String   @unique
+  name         String
+  description  String?
+  imageUrl     String?
+  currencyName String // เช่น "เพชร", "คูปอง"
+  uidLabel     String   @default("Player ID")
+  uidHint      String? // คำแนะนำการหา UID
+  isActive     Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  packages Package[]
+  orders   Order[]
+}
+
+model Package {
+  id          String   @id @default(cuid())
+  gameId      String
+  name        String // เช่น "100 เพชร"
+  amount      Int // จำนวนสกุลเงินในเกม
+  bonus       Int      @default(0)
+  priceSatang Int // ราคาเป็นสตางค์ (4900 = 49.00 บาท)
+  isPopular   Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  game   Game    @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@index([gameId])
+}
+
+// ───────────────────────── Orders ─────────────────────────
+
+model Order {
+  id         String      @id @default(cuid())
+  code       String      @unique // รหัสอ้างอิงภายนอก เช่น TG-7K3F9Q
+  status     OrderStatus @default(PENDING)
+  channel    Channel     @default(WEB)
+  userId     String?
+  lineUserId String? // ผู้สั่งผ่าน LINE ที่ยังไม่ผูกบัญชี
+  gameId     String
+  packageId  String
+  playerUid  String
+
+  // snapshot ณ ตอนสั่ง — ราคา/ชื่อแพ็กเกจเปลี่ยนภายหลังได้โดยไม่กระทบออเดอร์เก่า
+  packageName String
+  amount      Int
+  bonus       Int
+  priceSatang Int
+
+  paidAt      DateTime?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user    User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  game    Game         @relation(fields: [gameId], references: [id])
+  package Package      @relation(fields: [packageId], references: [id])
+  events  OrderEvent[]
+
+  @@index([userId, createdAt])
+  @@index([lineUserId, createdAt])
+  @@index([status])
+}
+
+// audit log การเปลี่ยนสถานะ
+model OrderEvent {
+  id         String       @id @default(cuid())
+  orderId    String
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
+  note       String?
+  actor      String? // "user:<id>" | "admin:<id>" | "system" | "apikey:<prefix>"
+  createdAt  DateTime     @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+// ───────────────────────── Integrations ─────────────────────────
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  name        String // เช่น "Botnoi production"
+  prefix      String // 8 ตัวแรก ไว้แสดงในหน้า admin
+  keyHash     String    @unique // SHA-256 ของ key เต็ม
+  createdById String?
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+}
+
+// รหัส 6 หลักสำหรับผูกบัญชีเว็บกับ LINE
+model LineLinkCode {
+  id        String    @id @default(cuid())
+  code      String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// state การสนทนาของ bot (serverless จึงต้องเก็บใน DB)
+model BotSession {
+  id         String   @id @default(cuid())
+  channel    Channel
+  externalId String // LINE userId หรือ web session id
+  state      Json     @default("{}")
+  updatedAt  DateTime @updatedAt
+  createdAt  DateTime @default(now())
+
+  @@unique([channel, externalId])
+}
