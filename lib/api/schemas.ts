@@ -108,7 +108,20 @@ export const OrderCodeParams = z.object({
     .openapi({ param: { name: "code", in: "path" }, example: "TG-7K3F9Q" }),
 });
 
-export type TPackageDto = z.infer<typeof PackageDto>;
+// ───────────── Auth (ใช้ในฟอร์มเว็บ ไม่ได้อยู่ใน /api/v1) ─────────────
+
+export const LoginBody = z.object({
+  email: z.string().trim().email("อีเมลไม่ถูกต้อง"),
+  password: z.string().min(1, "กรุณากรอกรหัสผ่าน"),
+});
+
+export const RegisterBody = z.object({
+  name: z.string().trim().min(1, "กรุณากรอกชื่อ").max(50, "ชื่อยาวเกินไป"),
+  email: z.string().trim().email("อีเมลไม่ถูกต้อง"),
+  password: z.string().min(8, "รหัสผ่านอย่างน้อย 8 ตัวอักษร").max(72, "รหัสผ่านยาวเกินไป"),
+});
+
+export type TPackageDto =z.infer<typeof PackageDto>;
 export type TGameSummaryDto = z.infer<typeof GameSummaryDto>;
 export type TGameDetailDto = z.infer<typeof GameDetailDto>;
 export type TOrderDto = z.infer<typeof OrderDto>;

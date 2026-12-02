@@ -26,6 +26,9 @@ npm run db:deploy           # apply migration บน production (Vercel build)
 - Prisma CLI ไม่อ่าน `.env.local` เอง → ใช้ script `db:*` ที่ห่อด้วย `dotenv -e .env.local` เสมอ อย่าเรียก `npx prisma migrate` ตรงๆ
 - ใช้ Prisma 6 (`prisma-client-js`) — ยังไม่อัปเกรดเป็น 7
 - `tsx -e` inline script ค้างบนเครื่องนี้ — ถ้าต้องเช็ก DB เร็วๆ ใช้ `npx dotenv -e .env.local -- node -e '...require("@prisma/client")...'`
+- หยุด dev server ที่รันเบื้องหลังแล้ว node ลูกอาจค้างพอร์ตไว้ → หา PID ด้วย `Get-NetTCPConnection -LocalPort <port>` แล้ว `Stop-Process`
+- ทดสอบ API ที่ต้อง login ด้วย curl: GET `/api/auth/csrf` (เก็บ cookie) → POST `/api/auth/callback/credentials` ด้วย `csrfToken,email,password` → ใช้ cookie jar ต่อ
+- ผู้ใช้ทดสอบ (สร้างตอนพัฒนา ไม่อยู่ใน seed): `player@termgame.local` / `player1234`
 - Admin จาก seed: `admin@termgame.local` / `admin1234` (override ด้วย `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`)
 สภาพแวดล้อมพัฒนาเป็น Windows
 
@@ -84,6 +87,13 @@ prisma/schema.prisma, prisma/seed.ts
 | บอทภายนอก (Botnoi ฯลฯ) | header `x-api-key` | `/api/v1/line/*`, endpoint สำหรับบอท |
 | LINE platform | ตรวจ `x-line-signature` กับ raw body | `/api/line/webhook` |
 
+- ตรวจสิทธิ์ผ่าน **`Actor`** (`lib/services/actor.ts`): `user` | `apikey` | `system` — service รับ actor แล้วเช็กเอง
+  - route: `requireActor(req)` (API key มาก่อน session) / `requireSessionActor()`; หน้าเว็บ/server action: `getSessionActor()` แล้ว `redirect` ไป `/login?callbackUrl=...`
+  - ผู้ใช้ทั่วไปเห็น/จ่ายได้เฉพาะออเดอร์ตัวเอง — ไม่มีสิทธิ์ตอบ **404** (ไม่เปิดเผยว่ามีอยู่); admin / apikey / system เห็นทุกออเดอร์
+  - role อยู่ใน JWT — เปลี่ยน role ต้อง login ใหม่ (ขั้น Admin ควรเช็ก role จาก DB ซ้ำสำหรับ action สำคัญ)
+- หน้าเว็บเรียก service ตรงๆ (server component / server action ใน `app/(shop)/actions.ts`, `app/(auth)/actions.ts`) ไม่ fetch API ของตัวเอง
+- shadcn style `base-nova` ใช้ Base UI → `Button` ไม่มี `asChild`; ลิงก์ที่หน้าตาเป็นปุ่มใช้ `<Link className={buttonVariants(...)}>`
+- Zod 4: ใช้ `z.flattenError(err)` ไม่ใช่ `err.flatten()`
 - API key เก็บแบบ hash (SHA-256) แสดง key เต็มครั้งเดียวตอนสร้างในหน้า Admin
 - ผูกบัญชี LINE: (1) ล็อกอินด้วย LINE Login จะผูกอัตโนมัติ หรือ (2) สร้างรหัส 6 หลักในหน้า `/history` แล้วพิมพ์ในแชต LINE (หมดอายุ 10 นาที)
 

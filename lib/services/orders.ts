@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { ApiError } from "@/lib/api/response";
 import type { TCreateOrderBody, TOrderDto } from "@/lib/api/schemas";
 import { formatBaht } from "@/lib/money";
+import { actorLabel, isAdmin, type Actor } from "./actor";
 
 // ไม่มี 0/O/1/I/L เพื่อให้อ่าน/พิมพ์ในแชตได้ไม่สับสน
 const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -40,18 +41,45 @@ export function toOrderDto(o: OrderWithGame): TOrderDto {
 
 const withGame = { game: { select: { slug: true, name: true } } } as const;
 
-export interface OrderContext {
-  channel: Channel;
-  actor: string; // "user:<id>" | "apikey:<prefix>" | "guest" | ...
-  userId?: string | null;
-  lineUserId?: string | null;
+/**
+ * สิทธิ์เข้าถึงออเดอร์
+ * - ผู้ใช้ทั่วไป: เฉพาะออเดอร์ของตัวเอง
+ * - admin / API key / system (bot): ทุกออเดอร์
+ */
+function canAccess(order: Pick<Order, "userId">, actor: Actor) {
+  if (actor.kind === "user") return isAdmin(actor) || order.userId === actor.userId;
+  return true;
 }
 
-export async function createOrder(input: TCreateOrderBody, ctx: OrderContext) {
+/** หาออเดอร์ที่ actor มีสิทธิ์ — ไม่มีสิทธิ์ตอบ 404 เหมือนไม่พบ (ไม่เปิดเผยว่ามีอยู่) */
+async function findAccessibleOrder(code: string, actor: Actor) {
+  const order = await db.order.findUnique({
+    where: { code: normalizeOrderCode(code) },
+    include: withGame,
+  });
+  if (!order || !canAccess(order, actor)) {
+    throw new ApiError(404, "ORDER_NOT_FOUND", "ไม่พบออเดอร์");
+  }
+  return order;
+}
+
+function defaultChannel(actor: Actor): Channel {
+  if (actor.kind === "user") return "WEB";
+  if (actor.kind === "apikey") return "API";
+  throw new Error("system actor ต้องระบุ channel");
+}
+
+export async function createOrder(
+  input: TCreateOrderBody,
+  actor: Actor,
+  opts: { channel?: Channel; lineUserId?: string | null; userId?: string | null } = {},
+) {
   const pkg = await db.package.findFirst({
     where: { id: input.packageId, isActive: true, game: { isActive: true } },
   });
   if (!pkg) throw new ApiError(404, "PACKAGE_NOT_FOUND", "ไม่พบแพ็กเกจ หรือแพ็กเกจปิดขายแล้ว");
+
+  const userId = actor.kind === "user" ? actor.userId : (opts.userId ?? null);
 
   // ราคา/ชื่อ snapshot จาก DB เสมอ — ไม่เชื่อค่าจาก client
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -59,9 +87,9 @@ export async function createOrder(input: TCreateOrderBody, ctx: OrderContext) {
       const order = await db.order.create({
         data: {
           code: generateOrderCode(),
-          channel: ctx.channel,
-          userId: ctx.userId ?? null,
-          lineUserId: ctx.lineUserId ?? null,
+          channel: opts.channel ?? defaultChannel(actor),
+          userId,
+          lineUserId: opts.lineUserId ?? null,
           gameId: pkg.gameId,
           packageId: pkg.id,
           playerUid: input.playerUid,
@@ -69,7 +97,9 @@ export async function createOrder(input: TCreateOrderBody, ctx: OrderContext) {
           amount: pkg.amount,
           bonus: pkg.bonus,
           priceSatang: pkg.priceSatang,
-          events: { create: { toStatus: "PENDING", actor: ctx.actor, note: "สร้างออเดอร์" } },
+          events: {
+            create: { toStatus: "PENDING", actor: actorLabel(actor), note: "สร้างออเดอร์" },
+          },
         },
         include: withGame,
       });
@@ -83,23 +113,26 @@ export async function createOrder(input: TCreateOrderBody, ctx: OrderContext) {
   throw new ApiError(500, "INTERNAL_ERROR", "สร้างรหัสออเดอร์ไม่สำเร็จ กรุณาลองใหม่");
 }
 
-export async function getOrderByCode(code: string) {
-  const order = await db.order.findUnique({
-    where: { code: normalizeOrderCode(code) },
+export async function getOrderByCode(code: string, actor: Actor) {
+  return toOrderDto(await findAccessibleOrder(code, actor));
+}
+
+export async function listOrdersForUser(userId: string, limit = 50) {
+  const orders = await db.order.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    take: limit,
     include: withGame,
   });
-  if (!order) throw new ApiError(404, "ORDER_NOT_FOUND", "ไม่พบออเดอร์");
-  return toOrderDto(order);
+  return orders.map(toOrderDto);
 }
 
 /**
  * Mock payment: PENDING → PAID → COMPLETED ในครั้งเดียว
  * ใช้ updateMany แบบมีเงื่อนไข status=PENDING กันการจ่ายซ้ำพร้อมกัน
  */
-export async function payOrder(code: string, actor: string) {
-  const normalized = normalizeOrderCode(code);
-  const order = await db.order.findUnique({ where: { code: normalized } });
-  if (!order) throw new ApiError(404, "ORDER_NOT_FOUND", "ไม่พบออเดอร์");
+export async function payOrder(code: string, actor: Actor) {
+  const order = await findAccessibleOrder(code, actor);
 
   const now = new Date();
   const paid = await db.$transaction(async (tx) => {
@@ -110,7 +143,7 @@ export async function payOrder(code: string, actor: string) {
     if (count === 0) return false;
     await tx.orderEvent.createMany({
       data: [
-        { orderId: order.id, fromStatus: "PENDING", toStatus: "PAID", actor, note: "ชำระเงิน (mock)" },
+        { orderId: order.id, fromStatus: "PENDING", toStatus: "PAID", actor: actorLabel(actor), note: "ชำระเงิน (mock)" },
         { orderId: order.id, fromStatus: "PAID", toStatus: "COMPLETED", actor: "system", note: "เติมเกมสำเร็จ (mock)" },
       ],
     });
@@ -118,9 +151,10 @@ export async function payOrder(code: string, actor: string) {
   });
 
   if (!paid) {
-    throw new ApiError(409, "ORDER_NOT_PAYABLE", `ออเดอร์นี้ชำระไม่ได้ (สถานะปัจจุบัน: ${order.status})`, {
-      status: order.status,
+    const current = await db.order.findUnique({ where: { id: order.id }, select: { status: true } });
+    throw new ApiError(409, "ORDER_NOT_PAYABLE", `ออเดอร์นี้ชำระไม่ได้ (สถานะปัจจุบัน: ${current?.status})`, {
+      status: current?.status,
     });
   }
-  return getOrderByCode(normalized);
+  return getOrderByCode(order.code, actor);
 }
