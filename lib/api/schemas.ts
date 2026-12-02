@@ -126,3 +126,63 @@ export type TGameSummaryDto = z.infer<typeof GameSummaryDto>;
 export type TGameDetailDto = z.infer<typeof GameDetailDto>;
 export type TOrderDto = z.infer<typeof OrderDto>;
 export type TCreateOrderBody = z.infer<typeof CreateOrderBody>;
+
+// ───────────── Chatbot ─────────────
+
+export const BotActionSchema = z
+  .union([
+    z.object({ label: z.string(), value: z.string().openapi({ description: "ส่งกลับเป็น text ของข้อความถัดไป", example: "game:mythic-arena" }) }),
+    z.object({ label: z.string(), url: z.string().openapi({ description: "เปิดลิงก์" }) }),
+  ])
+  .openapi("BotAction");
+
+export const BotMessageSchema = z
+  .discriminatedUnion("type", [
+    z.object({ type: z.literal("text"), text: z.string() }),
+    z.object({
+      type: z.literal("games"),
+      items: z.array(
+        z.object({
+          slug: z.string(),
+          name: z.string(),
+          description: z.string().nullable(),
+          startingPriceText: z.string().nullable(),
+          action: BotActionSchema,
+        }),
+      ),
+    }),
+    z.object({
+      type: z.literal("packages"),
+      gameName: z.string(),
+      items: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          bonusText: z.string().nullable(),
+          priceText: z.string(),
+          isPopular: z.boolean(),
+          action: BotActionSchema,
+        }),
+      ),
+    }),
+    z.object({ type: z.literal("order"), title: z.string(), order: OrderDto, actions: z.array(BotActionSchema) }),
+    z.object({ type: z.literal("orders"), orders: z.array(OrderDto) }),
+  ])
+  .openapi("BotMessage");
+
+export const BotResponseSchema = z
+  .object({
+    messages: z.array(BotMessageSchema),
+    quickReplies: z.array(BotActionSchema).openapi({ description: "ปุ่มตัวเลือกด่วน" }),
+  })
+  .openapi("BotResponse");
+
+export const BotMessageBody = z
+  .object({
+    sessionId: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{8,100}$/, "sessionId ต้องเป็น a-z, 0-9, _ หรือ - ยาว 8-100 ตัว")
+      .openapi({ description: "รหัสห้องสนทนาฝั่ง client (เช่น UUID) — ใช้แยก state การคุย", example: "c0ffee00-1234-4abc-9def-0123456789ab" }),
+    text: z.string().trim().min(1).max(500).openapi({ example: "เติมเกม" }),
+  })
+  .openapi("BotMessageBody");

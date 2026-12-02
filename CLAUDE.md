@@ -59,6 +59,14 @@ prisma/schema.prisma, prisma/seed.ts
 - **Business logic อยู่ใน `lib/services/` เท่านั้น** — route handler, server action, bot engine ต้องเรียก service ไม่เขียน Prisma query ซ้ำเอง
 - **Bot logic เขียนครั้งเดียวใน `lib/bot/engine.ts`** — web widget และ LINE ใช้ engine เดียวกัน ต่างกันแค่ adapter; ห้ามใส่ logic เฉพาะช่องทางใน engine
 - Bot เป็น **rule-based** (ปุ่ม/keyword + state machine) ออกแบบให้สลับเป็น LLM ได้ทีหลังโดยแก้แค่ engine
+- **โครงบอท** (`lib/bot/`):
+  - `engine.ts` → `respond(input, state, ctx)` คืน `{ response, state }` (pure-ish: เรียก service ได้ แต่ไม่รู้จัก HTTP/LINE/React)
+  - `index.ts` → `processMessage(text, sessionKey, ctx, fallbackKey?)` โหลด/บันทึก state — ทุกช่องทางเรียกตัวนี้
+  - `types.ts` → `BotResponse = { messages: BotMessage[], quickReplies: BotAction[] }`; type มาจาก Zod ใน `lib/api/schemas.ts` (แก้รูปแบบข้อความที่ schema แล้ว widget/LINE adapter ตาม)
+  - ปุ่มส่ง command กลับเป็น text: `game:<slug>`, `pkg:<id>`, `pay:<code>`, `order:<code>`, `__start` (เปิดแชต → ทำต่อจากที่ค้าง); keyword ต้องตรงทั้งข้อความ (`kw()`) กันชน UID
+  - เว็บ: `POST /api/v1/bot/messages` → sessionKey `user:<id>` | `anon:<sessionId>` (ล็อกอินแล้วดึง state จาก anon มาให้); API key → channel `API`, key `apikey:<prefix>:<sessionId>`
+  - widget: `components/bot/chat-widget.tsx` ใส่ใน `app/(shop)/layout.tsx`; web ใช้ `BotResponse` ตรงๆ ไม่มี adapter
+  - ทดสอบบอท: เขียนสคริปต์ Node `fetch` (ภาษาไทยไม่เพี้ยน) ยิง `/api/v1/bot/messages` ทีละข้อความ
 - State การสนทนาเก็บใน DB (`BotSession` keyed by channel + userId) เพราะ Vercel เป็น serverless
 - **ทุก endpoint ใน `/api/v1` ต้อง:** มี Zod schema, register ใน OpenAPI, ใช้ response format เดียวกัน
   ```json

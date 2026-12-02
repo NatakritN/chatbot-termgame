@@ -3,6 +3,8 @@ import {
   OpenApiGeneratorV31,
 } from "@asteasolutions/zod-to-openapi";
 import {
+  BotMessageBody,
+  BotResponseSchema,
   CreateOrderBody,
   ErrorResponse,
   GameDetailDto,
@@ -147,6 +149,31 @@ registry.registerPath({
   responses: {
     200: { description: "รายการออเดอร์ ใหม่สุดก่อน", ...json(success(z.array(OrderDto))) },
     401: err("ยังไม่ล็อกอิน (UNAUTHORIZED)"),
+  },
+});
+
+// ───────────── Chatbot ─────────────
+
+registry.registerPath({
+  method: "post",
+  path: "/api/v1/bot/messages",
+  tags: ["Chatbot"],
+  summary: "ส่งข้อความหาบอท (rule-based)",
+  description: [
+    "ใช้ engine เดียวกับ LINE bot. ส่ง text ที่ผู้ใช้พิมพ์ หรือ `value` ของปุ่ม (BotAction) ที่ผู้ใช้กด",
+    "",
+    "- ไม่ล็อกอิน: ดูเกม/แพ็กเกจ/ขั้นตอนได้ แต่สั่งซื้อต้องล็อกอิน",
+    "- ล็อกอินบนเว็บ: state ผูกกับบัญชี, ออเดอร์ channel = WEB_BOT",
+    "- x-api-key: สำหรับแพลตฟอร์มแชตภายนอก (เช่น Botnoi) — state แยกตาม sessionId, ออเดอร์ channel = API",
+    "",
+    "คำสั่งที่รู้จัก: เมนู, เติมเกม, เช็กออเดอร์, ประวัติ, ช่วยเหลือ, ยกเลิก, รหัส TG-XXXXXX, ชื่อเกม",
+  ].join("\n"),
+  security: [{}, ...userOrApiKey],
+  request: { body: { required: true, ...json(BotMessageBody) } },
+  responses: {
+    200: { description: "คำตอบของบอท", ...json(success(BotResponseSchema)) },
+    400: err("VALIDATION_ERROR"),
+    401: err("API key ไม่ถูกต้อง"),
   },
 });
 
@@ -314,6 +341,7 @@ export function getOpenApiDocument() {
       { name: "Games", description: "เกมและแพ็กเกจ" },
       { name: "Orders", description: "สร้าง/ติดตาม/ชำระออเดอร์" },
       { name: "Me", description: "ข้อมูลของผู้ใช้ที่ล็อกอิน" },
+      { name: "Chatbot", description: "คุยกับบอทเติมเกม" },
       { name: "Admin", description: "สำหรับผู้ดูแลระบบ (ต้องล็อกอินเป็น admin)" },
     ],
   });
